@@ -197,8 +197,9 @@ These values must not be used for feature flags.
 `0x55F0` carries one RFC 8888 video report from client to host on the
 encrypted unsequenced ENet control channel. Version 1 is offered in DESCRIBE
 as `x-ss-video.ccfbVersion:1` and echoed in ANNOUNCE as
-`x-ml-video.ccfbVersion:1`. It uses one report block, receiver SSRC 1 and
-GameStream video SSRC 0, in network byte order, with a 1000-byte payload
+`x-ml-video.ccfbVersion:1`. It uses one report block for GameStream video
+SSRC 0. Moonlight sends reporter SSRC 1; the host accepts the reporter SSRC
+from its authenticated session. Fields use network byte order, with a 1000-byte payload
 ceiling, further reduced to fit the negotiated ENet MTU with encrypted
 framing and without fragmentation. Media and parity datagrams use the same sequence space. An ECN
 codepoint unavailable from the socket is encoded as zero. The host only

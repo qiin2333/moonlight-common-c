@@ -56,23 +56,43 @@ typedef struct {
 } CCFB_SAMPLE;
 
 typedef struct {
+    int64_t begin, end;
+} CCFB_RANGE;
+
+// A late packet only needs to correct its neighborhood. One extra slot
+// covers a history window whose ends fall in two partial blocks.
+#define CCFB_REPAIR_BLOCK 64
+#define CCFB_REPAIR_SLOTS (CCFB_HISTORY / CCFB_REPAIR_BLOCK + 1)
+
+typedef struct {
     CCFB_SAMPLE samples[CCFB_HISTORY];
-    int64_t highest, earliest, dirty;
+    int64_t highest, earliest, nextReport;
+    uint32_t highestFrame;
+    CCFB_RANGE repairs[CCFB_REPAIR_SLOTS];
+    unsigned repairCursor;
 } CCFB_RECEIVER;
 
-static inline void ccfbRecord(CCFB_RECEIVER* state, uint16_t wireSeq, uint64_t us, uint8_t ecn) {
-    int64_t seq;
+static inline void ccfbRecord(CCFB_RECEIVER* state, uint16_t wireSeq, uint32_t frame, uint64_t us, uint8_t ecn) {
+    int64_t seq = 65536 + (int32_t)wireSeq;
     if (!state->highest) {
-        state->earliest = state->highest = seq = 65536 + (int32_t)wireSeq;
+        state->earliest = state->nextReport = seq;
     }
     else {
-        seq = state->highest + (int16_t)(wireSeq - (uint16_t)state->highest);
+        int delta = (int16_t)(wireSeq - (uint16_t)state->highest);
+        // Sunshine stamps every shard (including parity) with its frame.
+        // This disambiguates an outage spanning half the RTP sequence space
+        // from genuinely reordered shards, including across a frame-ID wrap.
+        int32_t frameDelta = (int32_t)(frame - state->highestFrame);
+        if (frameDelta > 0 && delta <= 0) delta += 65536;
+        if (frameDelta < 0 && delta >= 0) delta -= 65536;
+        seq = state->highest + delta;
         if (seq <= state->highest - CCFB_HISTORY) return;
-        if (seq > state->highest) {
-            if (!state->dirty) state->dirty = state->highest + 1;
-            state->highest = seq;
-        }
+        if (delta >= CCFB_HISTORY) state->earliest = state->nextReport = seq;
         if (state->earliest > seq) state->earliest = seq;
+    }
+    if (seq > state->highest) {
+        state->highest = seq;
+        state->highestFrame = frame;
     }
     CCFB_SAMPLE* sample = &state->samples[(uint64_t)seq % CCFB_HISTORY];
     if (sample->seq == seq) {
@@ -84,17 +104,40 @@ static inline void ccfbRecord(CCFB_RECEIVER* state, uint16_t wireSeq, uint64_t u
         sample->arrivalUs = us;
         sample->ecn = ecn;
     }
-    if (!state->dirty || seq < state->dirty) state->dirty = seq;
+    if (seq < state->nextReport) {
+        int64_t block = seq / CCFB_REPAIR_BLOCK;
+        CCFB_RANGE* r = &state->repairs[block % CCFB_REPAIR_SLOTS];
+        if (!r->end || r->begin / CCFB_REPAIR_BLOCK != block) {
+            r->begin = seq;
+            r->end = seq + 1;
+        }
+        if (seq < r->begin) r->begin = seq;
+        if (seq >= r->end) r->end = seq + 1;
+    }
 }
 
 static inline bool ccfbTakeRange(CCFB_RECEIVER* state, int64_t* begin, int64_t* end) {
-    if (!state->dirty) return false;
-    *begin = state->dirty - 16; // overlap the previous report for reverse-path loss
-    if (*begin < state->earliest) *begin = state->earliest;
-    if (*begin <= state->highest - CCFB_HISTORY) *begin = state->highest - CCFB_HISTORY + 1;
-    *end = state->highest + 1;
-    state->dirty = 0;
-    return true;
+    int64_t floor = state->highest - CCFB_HISTORY + 1;
+    if (floor < state->earliest) floor = state->earliest;
+    if (state->nextReport && state->nextReport <= state->highest) {
+        *begin = state->nextReport - 16; // small overlap for reverse-path loss
+        if (*begin < floor) *begin = floor;
+        *end = state->nextReport = state->highest + 1;
+        return true;
+    }
+    for (unsigned i = 0; i < CCFB_REPAIR_SLOTS; ++i) {
+        CCFB_RANGE* r = &state->repairs[state->repairCursor];
+        state->repairCursor = (state->repairCursor + 1) % CCFB_REPAIR_SLOTS;
+        int64_t first = r->begin < floor ? floor : r->begin;
+        int64_t stop = r->end;
+        r->end = 0;
+        if (first < stop) {
+            *begin = first;
+            *end = stop;
+            return true;
+        }
+    }
+    return false;
 }
 
 static inline uint32_t ccfbCompactNtp(uint64_t ntpUs) {
@@ -132,7 +175,7 @@ static inline size_t ccfbEncode(const CCFB_RECEIVER* state, int64_t begin, uint1
 
 static inline bool ccfbValid(const uint8_t* p, size_t n) {
     if (n < 20 || n > CCFB_MAX_BYTES || p[0] != 0x8b || p[1] != 205 ||
-        ccfbRead32(p + 4) != 1 || ccfbRead32(p + 8) != 0 ||
+        ccfbRead32(p + 8) != 0 ||
         n != 4u * (ccfbRead16(p + 2) + 1u)) return false;
     unsigned count = ccfbRead16(p + 14);
     return n == 20u + 4u * ((count + 1) / 2) &&

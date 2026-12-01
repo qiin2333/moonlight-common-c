@@ -259,7 +259,8 @@ static void VideoReceiveThreadProc(void* context) {
 
         if (VideoCcfbSupported && err >= (int)(MAX_RTP_HEADER_SIZE + sizeof(NV_VIDEO_PACKET)) &&
                 packet->header == (0x80 | FLAG_EXTENSION) && packet->ssrc == 0) {
-            connectionRecordVideoPacket(packet->sequenceNumber, arrivalUs, endpointRefresh.ecn.codepoint);
+            PNV_VIDEO_PACKET video = (PNV_VIDEO_PACKET)(buffer + MAX_RTP_HEADER_SIZE);
+            connectionRecordVideoPacket(packet->sequenceNumber, LE32(video->frameIndex), arrivalUs, endpointRefresh.ecn.codepoint);
         }
         if (staleEncryptedFrame) {
             if (terminateIfVideoTrafficTimedOut()) break;

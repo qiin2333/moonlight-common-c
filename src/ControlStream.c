@@ -1986,28 +1986,13 @@ static void controlReceiveThreadFunc(void* context) {
     }
 }
 
-void connectionRecordVideoPacket(uint16_t seq, uint64_t arrivalUs, uint8_t ecn) {
+void connectionRecordVideoPacket(uint16_t seq, uint32_t frame, uint64_t arrivalUs, uint8_t ecn) {
     PltLockMutex(&videoFeedbackMutex);
-    ccfbRecord(videoCcfb, seq, arrivalUs, ecn);
+    ccfbRecord(videoCcfb, seq, frame, arrivalUs, ecn);
     PltUnlockMutex(&videoFeedbackMutex);
 }
 
-static void sendVideoCcfb(void) {
-    int64_t begin, end;
-    PltLockMutex(&videoFeedbackMutex);
-    bool pending = ccfbTakeRange(videoCcfb, &begin, &end);
-    PltUnlockMutex(&videoFeedbackMutex);
-    if (!pending) return;
-
-    // Above its fragmentation threshold ENet can promote an unsequenced
-    // packet to reliable fragments. Leave room for its headers and our AEAD.
-    const size_t overhead = sizeof(ENetProtocolHeader) + sizeof(ENetProtocolSendFragment) +
-        sizeof(enet_uint32) + sizeof(NVCTL_ENCRYPTED_PACKET_HEADER) +
-        AES_GCM_TAG_LENGTH + sizeof(NVCTL_ENET_PACKET_HEADER_V2);
-    PltLockMutex(&enetMutex);
-    unsigned limit = peer ? ccfbMetricLimit(peer->mtu, overhead) : 0;
-    PltUnlockMutex(&enetMutex);
-    if (!limit) return;
+static void sendVideoCcfbRange(int64_t begin, int64_t end, unsigned limit) {
     uint8_t packet[CCFB_MAX_BYTES];
     while (begin < end) {
         PltLockMutex(&videoFeedbackMutex);
@@ -2025,6 +2010,27 @@ static void sendVideoCcfb(void) {
         (void)sendMessageEnet(SS_VIDEO_CCFB_PTYPE, (int)bytes, packet, CTRL_CHANNEL_GENERIC, ENET_PACKET_FLAG_UNSEQUENCED, false);
         begin += count;
     }
+}
+
+static void sendVideoCcfb(void) {
+    // Prefer new feedback and amortize sparse repairs over subsequent ticks.
+    CCFB_RANGE ranges[5];
+    unsigned count = 0;
+    PltLockMutex(&videoFeedbackMutex);
+    while (count < sizeof(ranges) / sizeof(ranges[0]) &&
+           ccfbTakeRange(videoCcfb, &ranges[count].begin, &ranges[count].end)) ++count;
+    PltUnlockMutex(&videoFeedbackMutex);
+    if (!count) return;
+
+    // Avoid ENet promoting an oversized unsequenced packet to reliable fragments.
+    const size_t overhead = sizeof(ENetProtocolHeader) + sizeof(ENetProtocolSendFragment) +
+        sizeof(enet_uint32) + sizeof(NVCTL_ENCRYPTED_PACKET_HEADER) +
+        AES_GCM_TAG_LENGTH + sizeof(NVCTL_ENET_PACKET_HEADER_V2);
+    PltLockMutex(&enetMutex);
+    unsigned limit = peer ? ccfbMetricLimit(peer->mtu, overhead) : 0;
+    PltUnlockMutex(&enetMutex);
+    if (!limit) return;
+    for (unsigned i = 0; i < count; ++i) sendVideoCcfbRange(ranges[i].begin, ranges[i].end, limit);
 }
 
 static void lossStatsThreadFunc(void* context) {
