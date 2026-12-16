@@ -1,4 +1,5 @@
 #include "Limelight-internal.h"
+#include "DynamicHdr.h"
 
 #include <limits.h>
 
@@ -37,6 +38,7 @@ static LINKED_BLOCKING_QUEUE decodeUnitQueue;
 
 static uint64_t pyrowaveLastFailureLogUs;
 static LI_PYROWAVE_REASSEMBLY_RESULT pyrowaveLastFailureResult;
+static bool loggedVividSeiDrop;
 
 static void logPyrowaveReassemblyFailure(
         LI_PYROWAVE_REASSEMBLY_RESULT result,
@@ -91,6 +93,11 @@ typedef struct _PYROWAVE_FRAME_ENTRY {
 #define HEVC_NAL_TYPE_AUD 35
 #define HEVC_NAL_TYPE_FILLER 38
 #define HEVC_NAL_TYPE_SEI 39
+
+#define ITU_T_T35_SEI_PAYLOAD_TYPE 5
+#define ITU_T_T35_COUNTRY_CODE_US 0xB5
+#define CUVA_HDR_VIVID_PROVIDER_CODE 0x003A
+#define ITU_T_T35_VIVID_PREFIX_LENGTH 3
 
 // Init
 void initializeVideoDepacketizer(int pktSize) {
@@ -477,10 +484,86 @@ static bool isSeiNal(PBUFFER_DESC buffer) {
     }
 }
 
+// Detects a CUVA HDR Vivid user data SEI (T.35 provider 0x003A) inside an
+// Annex B HEVC NALU. Only the payload type/size prefixes and the first T.35
+// payload bytes are inspected. The B5 00 3A prefix cannot form the 00 00 pair
+// required for emulation prevention, so a direct EBSP byte comparison is safe.
+static bool isHevcHdrVividSeiNal(PBUFFER_DESC buffer) {
+    BUFFER_DESC startSeq;
+    unsigned int pos;
+    unsigned int end;
+    unsigned int payloadType = 0;
+    unsigned int payloadSize = 0;
+
+    if (!getAnnexBStartSequence(buffer, &startSeq)) {
+        return false;
+    }
+
+    if (HEVC_NAL_TYPE(startSeq.data[startSeq.offset + startSeq.length]) != HEVC_NAL_TYPE_SEI) {
+        return false;
+    }
+
+    // Skip the two-byte NAL header, then parse sei_payload() type/size
+    // prefixes including their ff_byte extension.
+    pos = startSeq.offset + startSeq.length + 2;
+    end = buffer->offset + buffer->length;
+    while (pos < end && (unsigned char)startSeq.data[pos] == 0xFF) {
+        payloadType += 255;
+        pos++;
+    }
+    if (pos >= end) {
+        return false;
+    }
+    payloadType += (unsigned char)startSeq.data[pos++];
+
+    if (payloadType != ITU_T_T35_SEI_PAYLOAD_TYPE) {
+        return false;
+    }
+
+    while (pos < end && (unsigned char)startSeq.data[pos] == 0xFF) {
+        payloadSize += 255;
+        pos++;
+    }
+    if (pos >= end) {
+        return false;
+    }
+    payloadSize += (unsigned char)startSeq.data[pos++];
+
+    if (payloadSize < ITU_T_T35_VIVID_PREFIX_LENGTH || end - pos < ITU_T_T35_VIVID_PREFIX_LENGTH) {
+        return false;
+    }
+
+    // itu_t_t35_country_code = 0xB5 and terminal_provider_code = 0x003A
+    // (CUVA HDR Vivid). Samsung HDR10+ uses provider 0x003C instead.
+    return (unsigned char)startSeq.data[pos] == ITU_T_T35_COUNTRY_CODE_US &&
+           (unsigned char)startSeq.data[pos + 1] == (CUVA_HDR_VIVID_PROVIDER_CODE >> 8) &&
+           (unsigned char)startSeq.data[pos + 2] == (CUVA_HDR_VIVID_PROVIDER_CODE & 0xFF);
+}
+
 static bool shouldPreserveHevcSei(PBUFFER_DESC buffer) {
-    return (VideoCallbacks.capabilities & CAPABILITY_PRESERVE_HEVC_SEI) != 0 &&
-           (NegotiatedVideoFormat & VIDEO_FORMAT_MASK_H265) != 0 &&
-           isSeiNal(buffer);
+    if ((VideoCallbacks.capabilities & CAPABILITY_PRESERVE_HEVC_SEI) == 0 ||
+            (NegotiatedVideoFormat & VIDEO_FORMAT_MASK_H265) == 0 ||
+            !isSeiNal(buffer)) {
+        return false;
+    }
+
+    // Old Sunshine hosts may keep emitting HDR Vivid prefix SEI after the
+    // session negotiated HDR10+ (or Dolby Vision). Mixed dynamic metadata
+    // makes some decoders flip between color paths and repeatedly black-screen
+    // the display, so drop un-negotiated Vivid SEI the same way hosts with
+    // per-client format selection do. Negotiated Vivid sessions keep Vivid.
+    if ((NegotiatedDynamicHdrFormat != DYNAMIC_HDR_FORMAT_VIVID_PQ &&
+         NegotiatedDynamicHdrFormat != DYNAMIC_HDR_FORMAT_VIVID_HLG) &&
+            isHevcHdrVividSeiNal(buffer)) {
+        if (!loggedVividSeiDrop) {
+            Limelog("Dropping un-negotiated HDR Vivid prefix SEI (negotiated dynamic HDR: %d)\n",
+                    NegotiatedDynamicHdrFormat);
+            loggedVividSeiDrop = true;
+        }
+        return false;
+    }
+
+    return true;
 }
 
 #ifdef LC_DEBUG
