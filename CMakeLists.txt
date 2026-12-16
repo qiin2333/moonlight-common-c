@@ -257,6 +257,15 @@ if (BUILD_TESTING)
       $<TARGET_PROPERTY:moonlight-common-c,COMPILE_OPTIONS>)
     target_link_libraries(pyrowave-decode-unit-tests PRIVATE moonlight-common-c)
     add_test(NAME pyrowave-decode-unit-tests COMMAND pyrowave-decode-unit-tests)
+    add_executable(video-depacketizer-hdr-sei-tests tests/VideoDepacketizerHdrSeiTest.c)
+    target_include_directories(video-depacketizer-hdr-sei-tests PRIVATE
+      enet/include $<TARGET_PROPERTY:moonlight-common-c,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(video-depacketizer-hdr-sei-tests PRIVATE
+      $<TARGET_PROPERTY:moonlight-common-c,COMPILE_DEFINITIONS>)
+    target_compile_options(video-depacketizer-hdr-sei-tests PRIVATE
+      $<TARGET_PROPERTY:moonlight-common-c,COMPILE_OPTIONS>)
+    target_link_libraries(video-depacketizer-hdr-sei-tests PRIVATE moonlight-common-c)
+    add_test(NAME video-depacketizer-hdr-sei-tests COMMAND video-depacketizer-hdr-sei-tests)
   endif()
 
   add_executable(control-stream-packet-tests
