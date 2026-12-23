@@ -577,6 +577,10 @@ static PSDP_OPTION getAttributesList(char*urlSafeAddr) {
                                           StreamConfig.hdrMode == 1 ? "1" :
                                           StreamConfig.hdrMode == 2 ? "2" : "0");
             }
+            else if (StreamConfig.requestSdr10 && (NegotiatedVideoFormat & VIDEO_FORMAT_MASK_10BIT)) {
+                err |= addAttributeString(&optionHead, "x-nv-video[0].dynamicRangeMode", "0");
+                err |= addAttributeString(&optionHead, "x-ss-video[0].bitDepth", "10");
+            }
             else if (NegotiatedVideoFormat & VIDEO_FORMAT_MASK_10BIT) {
                 // Use the hdrMode from StreamConfig to determine the exact HDR type
                 // This allows the client to request HLG (mode 2) if supported

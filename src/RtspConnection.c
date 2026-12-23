@@ -1,10 +1,11 @@
 #include "DynamicHdr.h"
+#include "VideoBitDepth.h"
 #include "Limelight-internal.h"
 #include "Ds5ControlExtension.h"
 #include "Rtsp.h"
 #include "RtpCcfb.h"
 
-/* MAT playback confirmation is security/format critical: duplicates fail even
+/* Negotiation confirmation is security/format critical: duplicates fail even
  * if they repeat the same value. Header names are ASCII case-insensitive. */
 static int matHeaderEqual(const char* a,const char* b) {
     while(*a && *b) {
@@ -15,7 +16,7 @@ static int matHeaderEqual(const char* a,const char* b) {
     }
     return !*a && !*b;
 }
-static char* uniqueMatOption(POPTION_ITEM options,const char* name) {
+static char* uniqueResponseOption(POPTION_ITEM options,const char* name) {
     char* value=NULL;unsigned count=0;
     for(;options;options=options->next)if(matHeaderEqual(options->option,name)){
         if(options->flags & FLAG_DUPLICATE_OPTION)return NULL;
@@ -1367,6 +1368,13 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
             pyrowaveClientCapabilities.capabilityFlags |= LI_PYROWAVE_CAPABILITY_DYNAMIC_HDR_MAPPING;
         }
         pyrowaveClientCapabilities.maxPacketSize = LI_PYROWAVE_MAX_PACKET_SIZE;
+        if (StreamConfig.requestSdr10) {
+            if (!IS_SUNSHINE() || !supportsSdr10(response.payload)) {
+                StreamConfig.supportedVideoFormats &= ~VIDEO_FORMAT_MASK_10BIT;
+                Limelog("Independent SDR depth unavailable, using legacy SDR\n");
+            }
+        }
+
         if ((StreamConfig.supportedVideoFormats & VIDEO_FORMAT_PYROWAVE) != 0 &&
                 (VideoCallbacks.capabilities & CAPABILITY_PYROWAVE) != 0 &&
                 pyrowaveAdvertised && pyrowaveVersionFieldsFit &&
@@ -1746,6 +1754,21 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
             goto Exit;
         }
 
+        if (StreamConfig.requestSdr10 && (NegotiatedVideoFormat & VIDEO_FORMAT_MASK_10BIT)) {
+            int bits = confirmedSdrDepth(uniqueResponseOption(response.options, "X-SS-Video-Bit-Depth"));
+            if (bits == 8) {
+                NegotiatedVideoFormat = NegotiatedVideoFormat == VIDEO_FORMAT_AV1_MAIN10 ?
+                    VIDEO_FORMAT_AV1_MAIN8 : VIDEO_FORMAT_H265;
+                Limelog("Host selected 8-bit SDR\n");
+            }
+            else if (bits != 10) {
+                Limelog("Missing or invalid SDR depth confirmation\n");
+                ret = -6410; // Android retries a fresh session without the extension.
+                freeMessage(&response);
+                goto Exit;
+            }
+        }
+
         if (EndpointRefreshRequested) {
             if (!endpointRefreshConfirmed(response.options)) {
                 Limelog("endpoint_auto_refresh: missing authenticated confirmation\n");
@@ -1762,7 +1785,7 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
         if (NegotiatedAudioCodec == AUDIO_CODEC_OPUS) {
             const char* confirmedCodec = getOptionContent(response.options,"X-SS-Audio-Codec");
             if ((confirmedCodec && (!matHeaderEqual(confirmedCodec,"opus") ||
-                    !uniqueMatOption(response.options,"X-SS-Audio-Codec"))) ||
+                    !uniqueResponseOption(response.options,"X-SS-Audio-Codec"))) ||
                 getOptionContent(response.options,"X-SS-Mat-SHA256") ||
                 getOptionContent(response.options,"X-SS-Mat-Cycles") ||
                 getOptionContent(response.options,"X-SS-Mat-Carrier") ||
@@ -1777,10 +1800,10 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
         if(NegotiatedAudioCodec==AUDIO_CODEC_MAT_LIVE &&
             (getOptionContent(response.options,"X-SS-Mat-SHA256") || getOptionContent(response.options,"X-SS-Mat-Cycles") ||
             !MatLiveProfileConfirm(&MatLiveProfile,
-            uniqueMatOption(response.options,"X-SS-Audio-Codec"),
-            uniqueMatOption(response.options,"X-SS-Mat-Carrier"),uniqueMatOption(response.options,"X-SS-Mat-Clock"),
-            uniqueMatOption(response.options,"X-SS-Mat-Live-Crypto"),uniqueMatOption(response.options,"X-SS-Mat-Live-Epoch"),
-            uniqueMatOption(response.options,"X-SS-Mat-Live-Domain")))) {
+            uniqueResponseOption(response.options,"X-SS-Audio-Codec"),
+            uniqueResponseOption(response.options,"X-SS-Mat-Carrier"),uniqueResponseOption(response.options,"X-SS-Mat-Clock"),
+            uniqueResponseOption(response.options,"X-SS-Mat-Live-Crypto"),uniqueResponseOption(response.options,"X-SS-Mat-Live-Epoch"),
+            uniqueResponseOption(response.options,"X-SS-Mat-Live-Domain")))) {
             Limelog("Live MAT ANNOUNCE confirmation missing or mismatched\n");
             ret=-1;freeMessage(&response);goto Exit;
         }

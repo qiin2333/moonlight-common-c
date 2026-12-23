@@ -180,6 +180,10 @@ if (BUILD_TESTING)
   endif()
   add_test(NAME mat-live-tests COMMAND mat-live-tests)
 
+  add_executable(video-bit-depth-tests tests/VideoBitDepthTest.c)
+  target_include_directories(video-bit-depth-tests PRIVATE src)
+  add_test(NAME video-bit-depth-tests COMMAND video-bit-depth-tests)
+
   add_executable(rtsp-parser-mat-tests tests/RtspParserMatTest.c src/RtspParser.c)
   target_include_directories(rtsp-parser-mat-tests PRIVATE src enet/include)
   target_compile_definitions(rtsp-parser-mat-tests PRIVATE HAS_SOCKLEN_T)
