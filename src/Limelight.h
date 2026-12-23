@@ -157,6 +157,9 @@ typedef struct _STREAM_CONFIGURATION {
     // RS FEC preference: -2=host default, -1=automatic, 0..100=fixed percentage.
     // Unsupported hosts ignore this preference. PyroWave uses its own protection.
     int videoFecPercentage;
+
+    // Opt in only for SDR. Legacy Main10 callers continue to request HDR.
+    bool requestSdr10;
 } STREAM_CONFIGURATION, *PSTREAM_CONFIGURATION;
 
 // Initialize the stream configuration, including compatible host-default FEC.
