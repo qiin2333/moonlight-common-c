@@ -1,4 +1,5 @@
 #include "DynamicHdr.h"
+#include "VideoBitDepth.h"
 #include "Limelight-internal.h"
 #include "Ds5ControlExtension.h"
 #include "Rtsp.h"
@@ -1367,6 +1368,13 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
             pyrowaveClientCapabilities.capabilityFlags |= LI_PYROWAVE_CAPABILITY_DYNAMIC_HDR_MAPPING;
         }
         pyrowaveClientCapabilities.maxPacketSize = LI_PYROWAVE_MAX_PACKET_SIZE;
+        if (StreamConfig.requestSdr10) {
+            if (!IS_SUNSHINE() || !supportsSdr10(response.payload)) {
+                StreamConfig.supportedVideoFormats &= ~VIDEO_FORMAT_MASK_10BIT;
+                Limelog("Independent SDR depth unavailable, using legacy SDR\n");
+            }
+        }
+
         if ((StreamConfig.supportedVideoFormats & VIDEO_FORMAT_PYROWAVE) != 0 &&
                 (VideoCallbacks.capabilities & CAPABILITY_PYROWAVE) != 0 &&
                 pyrowaveAdvertised && pyrowaveVersionFieldsFit &&
@@ -1744,6 +1752,21 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
             ret = response.message.response.statusCode;
             freeMessage(&response);
             goto Exit;
+        }
+
+        if (StreamConfig.requestSdr10 && (NegotiatedVideoFormat & VIDEO_FORMAT_MASK_10BIT)) {
+            int bits = confirmedSdrDepth(uniqueMatOption(response.options, "X-SS-Video-Bit-Depth"));
+            if (bits == 8) {
+                NegotiatedVideoFormat = NegotiatedVideoFormat == VIDEO_FORMAT_AV1_MAIN10 ?
+                    VIDEO_FORMAT_AV1_MAIN8 : VIDEO_FORMAT_H265;
+                Limelog("Host selected 8-bit SDR\n");
+            }
+            else if (bits != 10) {
+                Limelog("Missing or invalid SDR depth confirmation\n");
+                ret = -6410; // Android retries a fresh session without the extension.
+                freeMessage(&response);
+                goto Exit;
+            }
         }
 
         if (EndpointRefreshRequested) {

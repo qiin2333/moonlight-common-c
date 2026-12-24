@@ -162,6 +162,9 @@ typedef struct _STREAM_CONFIGURATION {
     // codecs. When nonzero, use this only after PyroWave is negotiated; bitrate
     // remains the safe legacy fallback. No new wire attribute is needed.
     int pyrowaveBitrateKbps;
+
+    // Opt in only for SDR. Legacy Main10 callers continue to request HDR.
+    bool requestSdr10;
 } STREAM_CONFIGURATION, *PSTREAM_CONFIGURATION;
 
 // Initialize the stream configuration, including compatible host-default FEC.
