@@ -254,8 +254,9 @@ int LiStartConnection(PSERVER_INFORMATION serverInfo, PSTREAM_CONFIGURATION stre
         goto Cleanup;
     }
 
-    if (drCallbacks != NULL && (drCallbacks->capabilities & CAPABILITY_PULL_RENDERER) && (drCallbacks->capabilities & CAPABILITY_DIRECT_SUBMIT)) {
-        Limelog("CAPABILITY_PULL_RENDERER and CAPABILITY_DIRECT_SUBMIT cannot be set together\n");
+    if (drCallbacks != NULL && (drCallbacks->capabilities & CAPABILITY_PULL_RENDERER) &&
+            (drCallbacks->capabilities & VIDEO_DIRECT_SUBMIT_MASK)) {
+        Limelog("CAPABILITY_PULL_RENDERER cannot be combined with direct video submission\n");
         LC_ASSERT(false);
         err = -1;
         goto Cleanup;

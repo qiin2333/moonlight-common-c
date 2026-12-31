@@ -360,6 +360,8 @@ void LiSetMatPlaybackCallbacks(const LI_MAT_PLAYBACK_CALLBACKS* callbacks);
 // If set in the renderer capabilities field, this flag will cause audio/video data to
 // be submitted directly from the receive thread. This should only be specified if the
 // renderer is non-blocking. This flag is valid on both audio and video renderers.
+// For video it enables direct submission for all legacy codecs, regardless of
+// the per-codec flags below. PyroWave always uses the video queue.
 #define CAPABILITY_DIRECT_SUBMIT 0x1
 
 // If set in the video renderer capabilities field, this flag specifies that the renderer
@@ -401,6 +403,15 @@ void LiSetMatPlaybackCallbacks(const LI_MAT_PLAYBACK_CALLBACKS* callbacks);
 // If set in the video renderer capabilities field, the renderer accepts the
 // experimental PyroWave frame contract and owns the GPU decode path.
 #define CAPABILITY_PYROWAVE 0x100
+
+// Video only. If submitDecodeUnit can block for some codecs, leave
+// CAPABILITY_DIRECT_SUBMIT unset and OR together only the codecs for which
+// the callback is non-blocking. For example, CAPABILITY_DIRECT_SUBMIT_AVC
+// alone keeps H.264 direct while HEVC and AV1 use the decoder thread.
+// These flags apply to all profiles of a codec and exclude pull renderers.
+#define CAPABILITY_DIRECT_SUBMIT_AVC  0x200
+#define CAPABILITY_DIRECT_SUBMIT_HEVC 0x400
+#define CAPABILITY_DIRECT_SUBMIT_AV1  0x800
 
 // If set in the video renderer capabilities field, this macro specifies that the renderer
 // supports slicing to increase decoding performance. The parameter specifies the desired
@@ -1329,7 +1340,7 @@ uint64_t LiGetMillis(void);
 int LiFindExternalAddressIP4(const char* stunServer, unsigned short stunPort, unsigned int* wanAddr);
 
 // Returns the number of queued video frames ready for delivery. Only relevant
-// if CAPABILITY_DIRECT_SUBMIT is not set for the video renderer.
+// when the negotiated video format uses queued delivery.
 int LiGetPendingVideoFrames(void);
 
 // Returns the number of queued audio frames ready for delivery. Only relevant

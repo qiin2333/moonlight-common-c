@@ -1,6 +1,37 @@
 #pragma once
 
+#include "Limelight.h"
 #include "LinkedBlockingQueue.h"
+
+#define VIDEO_DIRECT_SUBMIT_MASK (CAPABILITY_DIRECT_SUBMIT | CAPABILITY_DIRECT_SUBMIT_AVC | \
+                                  CAPABILITY_DIRECT_SUBMIT_HEVC | CAPABILITY_DIRECT_SUBMIT_AV1)
+
+typedef enum {
+    VIDEO_SUBMIT_DIRECT,
+    VIDEO_SUBMIT_QUEUED,
+    VIDEO_SUBMIT_PULL
+} VIDEO_SUBMIT_MODE;
+
+// Thread creation and frame allocation must agree on the negotiated path.
+static inline VIDEO_SUBMIT_MODE getVideoSubmitMode(int format, int capabilities) {
+    if (capabilities & CAPABILITY_PULL_RENDERER) {
+        return VIDEO_SUBMIT_PULL;
+    }
+
+    // PyroWave performs synchronous decode and presentation.
+    if (format == VIDEO_FORMAT_PYROWAVE) {
+        return VIDEO_SUBMIT_QUEUED;
+    }
+
+    if ((capabilities & CAPABILITY_DIRECT_SUBMIT) ||
+            ((format & VIDEO_FORMAT_MASK_H264) && (capabilities & CAPABILITY_DIRECT_SUBMIT_AVC)) ||
+            ((format & VIDEO_FORMAT_MASK_H265) && (capabilities & CAPABILITY_DIRECT_SUBMIT_HEVC)) ||
+            ((format & VIDEO_FORMAT_MASK_AV1) && (capabilities & CAPABILITY_DIRECT_SUBMIT_AV1))) {
+        return VIDEO_SUBMIT_DIRECT;
+    }
+
+    return VIDEO_SUBMIT_QUEUED;
+}
 
 typedef struct _QUEUED_DECODE_UNIT {
     DECODE_UNIT decodeUnit;

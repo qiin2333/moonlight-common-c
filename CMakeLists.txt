@@ -261,6 +261,16 @@ if (BUILD_TESTING)
       $<TARGET_PROPERTY:moonlight-common-c,COMPILE_OPTIONS>)
     target_link_libraries(pyrowave-decode-unit-tests PRIVATE moonlight-common-c)
     add_test(NAME pyrowave-decode-unit-tests COMMAND pyrowave-decode-unit-tests)
+
+    add_executable(video-submission-tests tests/VideoSubmissionTest.c)
+    target_include_directories(video-submission-tests PRIVATE
+      enet/include $<TARGET_PROPERTY:moonlight-common-c,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(video-submission-tests PRIVATE
+      $<TARGET_PROPERTY:moonlight-common-c,COMPILE_DEFINITIONS>)
+    target_compile_options(video-submission-tests PRIVATE
+      $<TARGET_PROPERTY:moonlight-common-c,COMPILE_OPTIONS>)
+    target_link_libraries(video-submission-tests PRIVATE moonlight-common-c)
+    add_test(NAME video-submission-tests COMMAND video-submission-tests)
   endif()
 
   add_executable(control-stream-packet-tests
