@@ -895,6 +895,14 @@ typedef struct _SERVER_INFORMATION {
 
     // Specifies the 'ServerCodecModeSupport' from the /serverinfo response.
     int serverCodecModeSupport;
+
+    // Optional local transport destinations for a port-forwarded connection.
+    // Zero selects the usual server-advertised port for each channel.
+    uint16_t rtspPortOverride;
+    uint16_t videoPortOverride;
+    uint16_t controlPortOverride;
+    uint16_t audioPortOverride;
+    uint16_t micPortOverride;
 } SERVER_INFORMATION, *PSERVER_INFORMATION;
 
 // Use this function to zero the server information when allocated on the stack or heap

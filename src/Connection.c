@@ -328,7 +328,10 @@ int LiStartConnection(PSERVER_INFORMATION serverInfo, PSTREAM_CONFIGURATION stre
     AudioPortNumber = 0;
 
     // Parse RTSP port number from RTSP session URL
-    if (!parseRtspPortNumberFromUrl(serverInfo->rtspSessionUrl, &RtspPortNumber)) {
+    if (serverInfo->rtspPortOverride) {
+        RtspPortNumber = serverInfo->rtspPortOverride;
+    }
+    else if (!parseRtspPortNumberFromUrl(serverInfo->rtspSessionUrl, &RtspPortNumber)) {
         // Use the well known port if parsing fails
         RtspPortNumber = 48010;
 

@@ -1520,7 +1520,10 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
 
             // Parse the audio port out of the RTSP SETUP response
             LC_ASSERT(AudioPortNumber == 0);
-            if (!parseServerPortFromTransport(&response, &AudioPortNumber)) {
+            if (serverInfo->audioPortOverride) {
+                AudioPortNumber = serverInfo->audioPortOverride;
+            }
+            else if (!parseServerPortFromTransport(&response, &AudioPortNumber)) {
                 // Use the well known port if parsing fails
                 AudioPortNumber = 48000;
 
@@ -1604,7 +1607,10 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
 
             // Parse the video port out of the RTSP SETUP response
             LC_ASSERT(VideoPortNumber == 0);
-            if (!parseServerPortFromTransport(&response, &VideoPortNumber)) {
+            if (serverInfo->videoPortOverride) {
+                VideoPortNumber = serverInfo->videoPortOverride;
+            }
+            else if (!parseServerPortFromTransport(&response, &VideoPortNumber)) {
                 // Use the well known port if parsing fails
                 VideoPortNumber = 47998;
 
@@ -1642,7 +1648,10 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
 
         // Parse the microphone port out of the RTSP SETUP response
         LC_ASSERT(MicPortNumber == 0);
-        if (!parseServerPortFromTransport(&response, &MicPortNumber)) {
+        if (serverInfo->micPortOverride) {
+            MicPortNumber = serverInfo->micPortOverride;
+        }
+        else if (!parseServerPortFromTransport(&response, &MicPortNumber)) {
             // Use the well known port if parsing fails
             MicPortNumber = 47996;
 
@@ -1696,7 +1705,10 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
 
         // Parse the control port out of the RTSP SETUP response
         LC_ASSERT(ControlPortNumber == 0);
-        if (!parseServerPortFromTransport(&response, &ControlPortNumber)) {
+        if (serverInfo->controlPortOverride) {
+            ControlPortNumber = serverInfo->controlPortOverride;
+        }
+        else if (!parseServerPortFromTransport(&response, &ControlPortNumber)) {
             // Use the well known port if parsing fails
             ControlPortNumber = 47999;
 
