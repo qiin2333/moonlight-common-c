@@ -215,6 +215,16 @@ if (BUILD_TESTING)
     target_link_libraries(audio-codec-selection-tests PRIVATE moonlight-common-c)
     add_test(NAME audio-codec-selection-tests COMMAND audio-codec-selection-tests)
 
+    add_executable(rtp-audio-queue-tests tests/RtpAudioQueueTest.c)
+    target_include_directories(rtp-audio-queue-tests PRIVATE
+      enet/include $<TARGET_PROPERTY:moonlight-common-c,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(rtp-audio-queue-tests PRIVATE
+      $<TARGET_PROPERTY:moonlight-common-c,COMPILE_DEFINITIONS>)
+    target_compile_options(rtp-audio-queue-tests PRIVATE
+      $<TARGET_PROPERTY:moonlight-common-c,COMPILE_OPTIONS>)
+    target_link_libraries(rtp-audio-queue-tests PRIVATE moonlight-common-c)
+    add_test(NAME rtp-audio-queue-tests COMMAND rtp-audio-queue-tests)
+
     # This test includes the sender and links its internal platform/queue helpers.
     add_executable(controller-handoff-queue-tests tests/ControllerHandoffQueueTest.c)
     target_include_directories(controller-handoff-queue-tests PRIVATE src enet/include)
