@@ -20,14 +20,8 @@ static PLT_THREAD udpPingThread;
 static PLT_THREAD receiveThread;
 static PLT_THREAD decoderThread;
 
-// PyroWave is intentionally queued even when the renderer advertises
-// CAPABILITY_DIRECT_SUBMIT for legacy codecs. Its decode/present callback is
-// synchronous, so it must be consumed by the decoder thread rather than the
-// receive thread.
 static bool videoNeedsDecoderThread(void) {
-    return (NegotiatedVideoFormat == VIDEO_FORMAT_PYROWAVE &&
-                (VideoCallbacks.capabilities & CAPABILITY_PULL_RENDERER) == 0) ||
-           (VideoCallbacks.capabilities & (CAPABILITY_DIRECT_SUBMIT | CAPABILITY_PULL_RENDERER)) == 0;
+    return getVideoSubmitMode(NegotiatedVideoFormat, VideoCallbacks.capabilities) == VIDEO_SUBMIT_QUEUED;
 }
 
 static bool receivedDataFromPeer;
@@ -438,6 +432,8 @@ int startVideoStream(void* rendererContext, int drFlags) {
         err = PltCreateThread("VideoDec", VideoDecoderThreadProc, NULL, &decoderThread);
         if (err != 0) {
             VideoCallbacks.stop();
+            // VideoRecv may already have queued frames.
+            stopVideoDepacketizer();
             PltInterruptThread(&receiveThread);
             PltJoinThread(&receiveThread);
             closeSocket(rtpSocket);

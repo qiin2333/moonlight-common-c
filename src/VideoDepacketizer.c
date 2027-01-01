@@ -379,34 +379,32 @@ void LiWakeWaitForVideoFrame(void) {
     LbqSignalQueueUserWake(&decodeUnitQueue);
 }
 
-// Cleanup a decode unit by freeing the buffer chain and the holder
-void LiCompleteVideoFrame(VIDEO_FRAME_HANDLE handle, int drStatus) {
-    PQUEUED_DECODE_UNIT qdu = handle;
+// Direct submission uses a stack holder. Both paths own the buffer chain.
+static void completeDecodeUnit(PDECODE_UNIT unit, int drStatus) {
     PLENTRY_INTERNAL lastEntry;
 
     if (drStatus == DR_NEED_IDR) {
         Limelog("Requesting IDR frame on behalf of DR\n");
         requestDecoderRefresh();
     }
-    else if (drStatus == DR_OK && qdu->decodeUnit.frameType == FRAME_TYPE_IDR) {
+    else if (drStatus == DR_OK && unit->frameType == FRAME_TYPE_IDR) {
         // Remember that the IDR frame was processed. We can now use
         // reference frame invalidation.
         idrFrameProcessed = true;
     }
 
-    while (qdu->decodeUnit.bufferList != NULL) {
-        lastEntry = (PLENTRY_INTERNAL)qdu->decodeUnit.bufferList;
-        qdu->decodeUnit.bufferList = lastEntry->entry.next;
+    while (unit->bufferList != NULL) {
+        lastEntry = (PLENTRY_INTERNAL)unit->bufferList;
+        unit->bufferList = lastEntry->entry.next;
         free(lastEntry->allocPtr);
     }
+}
 
-    // PyroWave is always queued because its submission path performs
-    // synchronous decode/presentation.  A queued decode unit must own heap
-    // storage even if the legacy renderer advertised direct submit.
-    if (NegotiatedVideoFormat == VIDEO_FORMAT_PYROWAVE ||
-            (VideoCallbacks.capabilities & CAPABILITY_DIRECT_SUBMIT) == 0) {
-        free(qdu);
-    }
+void LiCompleteVideoFrame(VIDEO_FRAME_HANDLE handle, int drStatus) {
+    // Handles always refer to heap holders, even when drained during teardown.
+    PQUEUED_DECODE_UNIT qdu = handle;
+    completeDecodeUnit(&qdu->decodeUnit, drStatus);
+    free(qdu);
 }
 
 static bool isSeqReferenceFrameStart(PBUFFER_DESC buffer) {
@@ -590,8 +588,8 @@ static void reassembleFrame(int frameNumber, bool frameIsLTR) {
     if (nalChainHead != NULL) {
         QUEUED_DECODE_UNIT qduDS;
         PQUEUED_DECODE_UNIT qdu;
-        const bool directSubmit = NegotiatedVideoFormat != VIDEO_FORMAT_PYROWAVE &&
-                                  (VideoCallbacks.capabilities & CAPABILITY_DIRECT_SUBMIT) != 0;
+        const bool directSubmit = getVideoSubmitMode(NegotiatedVideoFormat,
+                                                     VideoCallbacks.capabilities) == VIDEO_SUBMIT_DIRECT;
 
         // Use a stack allocation if we won't be queuing this
         if (!directSubmit) {
@@ -645,12 +643,9 @@ static void reassembleFrame(int frameNumber, bool frameIsLTR) {
             nalChainHead = nalChainTail = NULL;
             nalChainDataLength = 0;
 
-            // PyroWave submission performs synchronous decode and presentation
-            // (including CPU readback and ANativeWindow locking). Keep it off
-            // the receive thread even when the legacy renderer advertises
-            // CAPABILITY_DIRECT_SUBMIT for H.264/HEVC/AV1.
             if (!directSubmit) {
-                if (LbqOfferQueueItem(&decodeUnitQueue, qdu, &qdu->entry) == LBQ_BOUND_EXCEEDED) {
+                int err = LbqOfferQueueItem(&decodeUnitQueue, qdu, &qdu->entry);
+                if (err == LBQ_BOUND_EXCEEDED) {
                     Limelog("Video decode unit queue overflow\n");
 
                     // RFI recovery is not supported here
@@ -671,11 +666,17 @@ static void reassembleFrame(int frameNumber, bool frameIsLTR) {
                     LiRequestIdrFrame();
                     return;
                 }
+                else if (err != LBQ_SUCCESS) {
+                    // Shutdown can win the race with the last offer. The queue
+                    // didn't take ownership and the frame wasn't delivered.
+                    LiCompleteVideoFrame(qdu, DR_CLEANUP);
+                    return;
+                }
             }
             else {
                 // Submit the frame to the decoder
                 validateDecodeUnitForPlayback(&qdu->decodeUnit);
-                LiCompleteVideoFrame(qdu, VideoCallbacks.submitDecodeUnit(&qdu->decodeUnit));
+                completeDecodeUnit(&qdu->decodeUnit, VideoCallbacks.submitDecodeUnit(&qdu->decodeUnit));
             }
 
             // Notify the control connection
