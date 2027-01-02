@@ -2686,6 +2686,10 @@ int startControlStream(void) {
         // Set the peer timeout to 10 seconds and limit backoff to 2x RTT
         enet_peer_timeout(peer, 2, 10000, 10000);
 #endif
+        // Disable ENet unreliable packet throttle deceleration so small LAN RTT jitter
+        // does not drop 97% of unreliable touchpad/pen/motion input packets.
+        enet_peer_throttle_configure(peer, ENET_PEER_PACKET_THROTTLE_INTERVAL,
+                                     ENET_PEER_PACKET_THROTTLE_ACCELERATION, 0);
     }
     else {
         // NB: Do NOT use ControlPortNumber here. 47995 is correct for these old versions.
